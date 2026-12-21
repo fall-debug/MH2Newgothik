@@ -30,8 +30,8 @@ struct GothikConfig {
     int keyLeft = VK_LEFT;
     int keyRight = VK_RIGHT;
     int keyConfirm = VK_RETURN;
-    int keyTabPrev = 'Q';
-    int keyTabNext = 'E';
+    int keyTabPrev = '1';
+    int keyTabNext = '2';
 
     char customFontFile[128] = "manhunt2.ttf";
     float fontSize = 18.0f;
@@ -77,6 +77,36 @@ struct GothikConfig {
     uintptr_t posZAddr = 0;
     uintptr_t censorFilterAddr = 0;
 } g_Cfg;
+void* GetPlayer() {
+    return *(void**)0x789490;
+}
+
+typedef void(__thiscall* tSetHealth)(void* pEntity, float health);
+void KeepFullHealth() {
+    void* player = GetPlayer();
+    if (player != nullptr) {
+        tSetHealth SetHealth = (tSetHealth)0x41B920;
+        SetHealth(player, 100.0f);
+    }
+}
+typedef void* (__cdecl* tGetWeaponManager)();
+typedef void(__thiscall* tAddAmmo)(void* pMgr, int amount);
+
+void KeepInfiniteAmmo() {
+    tGetWeaponManager GetWeaponMgr = (tGetWeaponManager)0x5726F0;
+    void* weaponMgr = GetWeaponMgr();
+    if (weaponMgr != nullptr) {
+        tAddAmmo AddAmmo = (tAddAmmo)0x5DB390;
+        AddAmmo(weaponMgr, 999);
+    }
+}
+void KeepAlwaysInShadow() {
+    // Alamat status bayangan pemain dari Manhunt2.DebugMenu (ermaccer)
+    uintptr_t shadowAddr = 0x7894A4;
+    if (!IsBadWritePtr((void*)shadowAddr, 1)) {
+        *(BYTE*)shadowAddr = 1;
+    }
+}
 
 const char* INI_FILE = ".\\MH2Newgothik.ini";
 
@@ -220,12 +250,19 @@ void ScanNextFloat(bool decreasedOnly, float exactVal) {
 }
 
 void ApplyActiveCheats() {
-    if (g_Cfg.godMode && g_Cfg.healthAddr && !IsBadWritePtr((void*)g_Cfg.healthAddr, sizeof(float)))
-        *(float*)g_Cfg.healthAddr = 100.0f;
+        if (g_Cfg.godMode) {
+        KeepFullHealth();
+    }
+
     if (g_Cfg.infStamina && g_Cfg.staminaAddr && !IsBadWritePtr((void*)g_Cfg.staminaAddr, sizeof(float)))
         *(float*)g_Cfg.staminaAddr = 100.0f;
-    if (g_Cfg.infAmmo && g_Cfg.ammoAddr && !IsBadWritePtr((void*)g_Cfg.ammoAddr, sizeof(int)))
-        *(int*)g_Cfg.ammoAddr = 99;
+    if (g_Cfg.infAmmo) {
+        KeepInfiniteAmmo();
+    }
+        if (g_Cfg.alwaysshadow) {
+        KeepAlwaysInShadow();
+    }
+
     if (g_Cfg.removeCensorFilter && g_Cfg.censorFilterAddr && !IsBadWritePtr((void*)g_Cfg.censorFilterAddr, sizeof(int)))
         *(int*)g_Cfg.censorFilterAddr = 0;
 }
