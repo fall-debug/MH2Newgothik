@@ -259,7 +259,7 @@ void ApplyActiveCheats() {
     if (g_Cfg.infAmmo) {
         KeepInfiniteAmmo();
     }
-        if (g_Cfg.alwaysshadow) {
+        if (g_Cfg.alwaysShadow) {
         KeepAlwaysInShadow();
     }
 
