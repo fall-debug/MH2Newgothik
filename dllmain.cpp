@@ -12,6 +12,8 @@
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 
 extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -77,36 +79,106 @@ struct GothikConfig {
     uintptr_t posZAddr = 0;
     uintptr_t censorFilterAddr = 0;
 } g_Cfg;
-void* GetPlayer() {
-    return *(void**)0x789490;
+ // Fungsi Anti-Crash SEH
+void SafeWriteFloat(uintptr_t addr, float val) {
+    __try {
+        if (addr > 0x10000 && !IsBadWritePtr((void*)addr, sizeof(float))) {
+            *(float*)addr = val;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 
-typedef void(__thiscall* tSetHealth)(void* pEntity, float health);
-void KeepFullHealth() {
-    void* player = GetPlayer();
-    if (player != nullptr) {
-        tSetHealth SetHealth = (tSetHealth)0x41B920;
-        SetHealth(player, 100.0f);
+void SafeWriteByte(uintptr_t addr, BYTE val) {
+    __try {
+        if (addr > 0x10000 && !IsBadWritePtr((void*)addr, sizeof(BYTE))) {
+            *(BYTE*)addr = val;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
+uintptr_t SafeReadPtr(uintptr_t addr) {
+    __try {
+        if (addr > 0x10000 && !IsBadReadPtr((void*)addr, sizeof(uintptr_t))) {
+            return *(uintptr_t*)addr;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return 0;
+}
+
+// Universal Pattern Scanner
+uintptr_t FindPattern(const char* pattern, const char* mask) {
+    MODULEINFO modInfo = { 0 };
+    HMODULE hModule = GetModuleHandleA(NULL);
+    if (!hModule) return 0;
+
+    GetModuleInformation(GetCurrentProcess(), hModule, &modInfo, sizeof(MODULEINFO));
+    uintptr_t base = (uintptr_t)modInfo.lpBaseOfDll;
+    uintptr_t size = (uintptr_t)modInfo.SizeOfImage;
+    size_t patternLen = strlen(mask);
+
+    __try {
+        for (uintptr_t i = 0; i < size - patternLen; i++) {
+            bool found = true;
+            for (size_t j = 0; j < patternLen; j++) {
+                if (mask[j] != '?' && pattern[j] != *(char*)(base + i + j)) {
+                    found = false;
+                    break;
+                }
+            }
+            if (found) return base + i;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return 0;
+}
+
+// Cache alamat hasil scan otomatis
+uintptr_t g_AutoPlayerPtr = 0;
+uintptr_t g_AutoWeaponPtr = 0;
+bool g_PatternScanned = false;
+
+void ScanGamePatterns() {
+    if (g_PatternScanned) return;
+    g_PatternScanned = true;
+
+    uintptr_t matchPlayer = FindPattern("\x8B\x0D\x00\x00\x00\x00\x85\xC9\x74\x00\xE8", "xx????xxx?x");
+    if (matchPlayer != 0) {
+        g_AutoPlayerPtr = SafeReadPtr(matchPlayer + 2);
+    }
+
+    uintptr_t matchWeapon = FindPattern("\xA1\x00\x00\x00\x00\x85\xC0\x74\x00\x8B\x48", "x????xxx?xx");
+    if (matchWeapon != 0) {
+        g_AutoWeaponPtr = SafeReadPtr(matchWeapon + 1);
     }
 }
-typedef void* (__cdecl* tGetWeaponManager)();
-typedef void(__thiscall* tAddAmmo)(void* pMgr, int amount);
+
+void KeepFullHealth() {
+    ScanGamePatterns();
+    uintptr_t targetPtr = (g_AutoPlayerPtr != 0) ? g_AutoPlayerPtr : 0x789490;
+    uintptr_t player = SafeReadPtr(targetPtr);
+    if (player != 0) {
+        SafeWriteFloat(player + 0x124, 100.0f);
+    }
+}
 
 void KeepInfiniteAmmo() {
-    tGetWeaponManager GetWeaponMgr = (tGetWeaponManager)0x5726F0;
-    void* weaponMgr = GetWeaponMgr();
-    if (weaponMgr != nullptr) {
-        tAddAmmo AddAmmo = (tAddAmmo)0x5DB390;
-        AddAmmo(weaponMgr, 999);
+    ScanGamePatterns();
+    if (g_Cfg.ammoAddr != 0) {
+        SafeWriteByte(g_Cfg.ammoAddr, 99);
+        return;
+    }
+    uintptr_t targetPtr = (g_AutoWeaponPtr != 0) ? g_AutoWeaponPtr : 0x78149C;
+    uintptr_t mgr = SafeReadPtr(targetPtr);
+    if (mgr != 0) {
+        SafeWriteByte(mgr + 0x10, 99);
     }
 }
+
 void KeepAlwaysInShadow() {
-    // Alamat status bayangan pemain dari Manhunt2.DebugMenu (ermaccer)
-    uintptr_t shadowAddr = 0x7894A4;
-    if (!IsBadWritePtr((void*)shadowAddr, 1)) {
-        *(BYTE*)shadowAddr = 1;
-    }
+    ScanGamePatterns();
+    uintptr_t targetPtr = (g_AutoPlayerPtr != 0) ? (g_AutoPlayerPtr + 0x14) : 0x7894A4;
+    SafeWriteByte(targetPtr, 1);
 }
+
 
 const char* INI_FILE = ".\\MH2Newgothik.ini";
 
